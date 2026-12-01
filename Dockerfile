@@ -1,10 +1,16 @@
 # 依赖 curl 和 jq，需要在构建阶段安装
 FROM alpine:3.21 AS fetcher
 
+ARG FRP_VERSION=latest
+
 RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories && \
     apk update && \
     apk add --no-cache curl jq && \
-    curl -s "https://api.github.com/repos/fatedier/frp/releases" | jq -r '.[1].tag_name' > /tmp/version.txt
+    if [ "$FRP_VERSION" = "latest" ] || [ -z "$FRP_VERSION" ]; then \
+      curl -s "https://api.github.com/repos/fatedier/frp/releases/latest" | jq -r '.tag_name' > /tmp/version.txt; \
+    else \
+      echo "$FRP_VERSION" > /tmp/version.txt; \
+    fi
 
 FROM alpine:3.21 AS build
 
@@ -30,5 +36,7 @@ ADD frps.toml /frp/frps.toml
 ADD frpc.toml /frp/frpc.toml
 
 VOLUME /frp
+
+ENV FRP=frps
 
 CMD /frp/$FRP -c /frp/$FRP.toml
