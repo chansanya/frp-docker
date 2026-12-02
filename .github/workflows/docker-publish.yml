@@ -10,7 +10,35 @@ on:
     - cron: '0 2 * * 1'         # 每周一 02:00 UTC（北京时间周一 10:00）自动构建
 
 jobs:
+  # 判断是否需要构建：非定时触发一律构建；定时触发仅在有新 frp 版本时才构建
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      version: ${{ steps.check.outputs.version }}
+      version_simple: ${{ steps.check.outputs.version_simple }}
+    steps:
+      - name: Check latest frp version
+        id: check
+        run: |
+          VERSION=$(curl -s https://api.github.com/repos/fatedier/frp/releases/latest | jq -r '.tag_name')
+          VERSION_SIMPLE="${VERSION#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_simple=$VERSION_SIMPLE" >> "$GITHUB_OUTPUT"
+          # 定时触发时：若该版本已推过 Docker Hub，则跳过，省一次无意义构建
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/lhyan/frp/tags/${VERSION_SIMPLE}/")
+            if [ "$CODE" = "200" ]; then
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              echo "frp ${VERSION_SIMPLE} 已构建过，跳过本次定时构建"
+              exit 0
+            fi
+          fi
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+
   build-and-push:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write            # 允许创建 / 更新 Release
@@ -32,24 +60,16 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 查询 frp 最新版本号，用于镜像 tag
-      - name: Get latest frp version
-        id: frp
-        run: |
-          VERSION=$(curl -s https://api.github.com/repos/fatedier/frp/releases/latest | jq -r '.tag_name')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "version_simple=${VERSION#v}" >> "$GITHUB_OUTPUT"
-
       - name: Build and push to Docker Hub
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           build-args: |
-            FRP_VERSION=${{ steps.frp.outputs.version }}
+            FRP_VERSION=${{ needs.check.outputs.version }}
           tags: |
             lhyan/frp:latest
-            lhyan/frp:${{ steps.frp.outputs.version_simple }}
+            lhyan/frp:${{ needs.check.outputs.version_simple }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -59,26 +79,26 @@ jobs:
         with:
           context: .
           build-args: |
-            FRP_VERSION=${{ steps.frp.outputs.version }}
+            FRP_VERSION=${{ needs.check.outputs.version }}
           tags: |
             lhyan/frp:latest
-            lhyan/frp:${{ steps.frp.outputs.version_simple }}
-          outputs: type=docker,dest=/tmp/frp-${{ steps.frp.outputs.version_simple }}.tar
+            lhyan/frp:${{ needs.check.outputs.version_simple }}
+          outputs: type=docker,dest=/tmp/frp-${{ needs.check.outputs.version_simple }}.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Compress image archive
         run: |
-          gzip -9 "/tmp/frp-${{ steps.frp.outputs.version_simple }}.tar"
-          ls -lh "/tmp/frp-${{ steps.frp.outputs.version_simple }}.tar.gz"
+          gzip -9 "/tmp/frp-${{ needs.check.outputs.version_simple }}.tar"
+          ls -lh "/tmp/frp-${{ needs.check.outputs.version_simple }}.tar.gz"
 
       - name: Upload to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          VERSION="${{ steps.frp.outputs.version }}"
-          VERSION_SIMPLE="${{ steps.frp.outputs.version_simple }}"
+          VERSION="${{ needs.check.outputs.version }}"
+          VERSION_SIMPLE="${{ needs.check.outputs.version_simple }}"
           TAG="frp-v${VERSION_SIMPLE}"
           ASSET="/tmp/frp-${VERSION_SIMPLE}.tar.gz"
           # 同名 release 存在则先删除（连同 tag），保证每个 frp 版本始终是最新的离线包
