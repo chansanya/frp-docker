@@ -75,11 +75,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG="frp-v${{ steps.frp.outputs.version_simple }}"
-          ASSET="/tmp/frp-${{ steps.frp.outputs.version_simple }}.tar.gz"
+          VERSION="${{ steps.frp.outputs.version }}"
+          VERSION_SIMPLE="${{ steps.frp.outputs.version_simple }}"
+          TAG="frp-v${VERSION_SIMPLE}"
+          ASSET="/tmp/frp-${VERSION_SIMPLE}.tar.gz"
           # 同名 release 存在则先删除（连同 tag），保证每个 frp 版本始终是最新的离线包
           gh release delete "$TAG" --yes 2>/dev/null || true
           git push origin --delete "refs/tags/$TAG" 2>/dev/null || true
+          # 生成发布说明：附同版本 Windows 客户端直链（frp 要求两端版本一致）
+          printf '%s\n' \
+            "## 离线导入 Docker 镜像" \
+            "\`\`\`bash" \
+            "docker load -i frp-${VERSION_SIMPLE}.tar.gz" \
+            "\`\`\`" \
+            "" \
+            "## Windows 客户端下载（frp 要求两端版本一致）" \
+            "请下载与本包相同版本（${VERSION_SIMPLE}）的 Windows 程序：" \
+            "- [Windows amd64 (zip)](https://github.com/fatedier/frp/releases/download/${VERSION}/frp_${VERSION_SIMPLE}_windows_amd64.zip)" \
+            "- [Windows arm64 (zip)](https://github.com/fatedier/frp/releases/download/${VERSION}/frp_${VERSION_SIMPLE}_windows_arm64.zip)" \
+            "- [全部平台](https://github.com/fatedier/frp/releases/tag/${VERSION})" \
+            "" \
+            "Docker Hub：lhyan/frp:latest 与 lhyan/frp:${VERSION_SIMPLE}" > /tmp/notes.md
           gh release create "$TAG" "$ASSET" \
-            --title "frp ${{ steps.frp.outputs.version_simple }} 离线镜像包" \
-            --notes "离线导入: docker load -i $(basename "$ASSET")。对应 Docker Hub 镜像 lhyan/frp:latest 与 lhyan/frp:${{ steps.frp.outputs.version_simple }}"
+            --title "frp ${VERSION_SIMPLE} 离线镜像包" \
+            --notes-file /tmp/notes.md
