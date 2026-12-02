@@ -35,8 +35,11 @@ ADD 404.html /frp/404.html
 ADD frps.toml /frp/frps.toml
 ADD frpc.toml /frp/frpc.toml
 
+COPY docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
+
 VOLUME /frp
 
 ENV FRP=frps
 
-CMD /frp/$FRP -c /frp/$FRP.toml
+ENTRYPOINT ["/docker-entrypoint.sh"]
