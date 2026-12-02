@@ -6,6 +6,8 @@ on:
     tags:
       - 'v*'                    # 打 v 开头的 tag 也触发
   workflow_dispatch:             # 支持在 GitHub 网页上手动点运行
+  schedule:
+    - cron: '0 2 * * 1'         # 每周一 02:00 UTC（北京时间周一 10:00）自动构建
 
 jobs:
   build-and-push:
